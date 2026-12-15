@@ -1,51 +1,163 @@
+
 name: Deploy
+
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
+
   workflow_dispatch:
-    inputs: { environment: { type: choice, options: [staging, production], default: staging } }
+    inputs:
+      environment:
+        type: choice
+        description: Deployment environment
+        options:
+          - staging
+          - production
+        default: staging
+
+permissions:
+  contents: read
+
 jobs:
+
+  # --------------------------------
+  # 1. SUPABASE BACKEND DEPLOYMENT
+  # --------------------------------
   backend:
+    name: Deploy Supabase Backend
     runs-on: ubuntu-latest
+
     environment: ${{ github.event.inputs.environment || 'staging' }}
+
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
       PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
-      - run: supabase link --project-ref "$PROJECT_REF"
-      - run: supabase db push
-      - run: supabase functions deploy --project-ref "$PROJECT_REF"
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+
+      - name: Validate Supabase Secrets
+        run: |
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          test -n "$SUPABASE_DB_PASSWORD"
+          test -n "$PROJECT_REF"
+
+      - name: Link Supabase Project
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      - name: Push Database Migrations
+        run: supabase db push
+
+      - name: Deploy Edge Functions
+        run: supabase functions deploy --project-ref "$PROJECT_REF"
+
+
+  # --------------------------------
+  # 2. ADMIN WEB BUILD
+  # --------------------------------
   admin_web:
+    name: Build Admin Web
     needs: backend
     runs-on: ubuntu-latest
+
     environment: ${{ github.event.inputs.environment || 'staging' }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
-      - working-directory: admin_web
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Configure Admin Web Platform
+        working-directory: admin_web
+        run: flutter create . --platforms=web
+
+      - name: Install Admin Dependencies
+        working-directory: admin_web
+        run: flutter pub get
+
+      - name: Build Admin Web
+        working-directory: admin_web
         run: |
-          flutter pub get
           flutter build web --release \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
-      - uses: actions/upload-artifact@v4
-        with: { name: admin-web, path: admin_web/build/web }
+
+      - name: Upload Admin Web Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-web
+          path: admin_web/build/web
+          if-no-files-found: error
+
+
+  # --------------------------------
+  # 3. ANDROID + IOS BUILD
+  # --------------------------------
   mobile:
+    name: Build Mobile App
+
     needs: backend
+
     strategy:
-      matrix: { os: [ubuntu-latest, macos-latest] }
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: android
+          - os: macos-latest
+            platform: ios
+
     runs-on: ${{ matrix.os }}
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
-      - working-directory: .
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Mobile Dependencies
+        run: flutter pub get
+
+      - name: Build Android App Bundle
+        if: matrix.platform == 'android'
         run: |
-          flutter pub get
-          if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then CMD="appbundle"; else CMD="ios --no-codesign"; fi
-          flutter build $CMD --release \
+          flutter build appbundle --release \
             --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
             --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+
+      - name: Build iOS
+        if: matrix.platform == 'ios'
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} \
+            --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+
+      - name: Upload Android Artifact
+        if: matrix.platform == 'android'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tripflow-android-aab
+          path: build/app/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Upload iOS Artifact
+        if: matrix.platform == 'ios'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tripflow-ios-build
+          path: build/ios/iphoneos/*.app
+          if-no-files-found: error
