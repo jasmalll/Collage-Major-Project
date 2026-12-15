@@ -1,0 +1,30 @@
+name: CI
+on:
+  push: { branches: [main, develop] }
+  pull_request:
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { app: [., packages/tripflow_core, admin_web] }
+    defaults: { run: { working-directory: "${{ matrix.app }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+      - uses: denoland/setup-deno@v1
+        with: { deno-version: v1.x }
+      - run: supabase start -x studio,imgproxy
+      - run: supabase db reset
+      - run: supabase test db
+      - run: deno test --allow-env supabase/functions/_shared
+      - run: deno check supabase/functions/*/index.ts

@@ -1,0 +1,16 @@
+project_id = "tripflow"
+
+[auth]
+enable_signup = true
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[functions.payment-webhook]
+verify_jwt = false
+[functions.expire-holds]
+verify_jwt = false
+[functions.create-booking]
+verify_jwt = true
+[functions.cancel-booking]
+verify_jwt = true

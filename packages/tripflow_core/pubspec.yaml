@@ -1,0 +1,13 @@
+name: tripflow_core
+description: Shared models and repositories for TripFlow apps.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+dependencies:
+  flutter: { sdk: flutter }
+  supabase_flutter: ^2.5.0
+  flutter_riverpod: ^2.5.1
+dev_dependencies:
+  flutter_test: { sdk: flutter }
+  flutter_lints: ^4.0.0

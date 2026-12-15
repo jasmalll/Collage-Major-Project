@@ -1,0 +1,7 @@
+.env
+.dart_tool/
+build/
+*.iml
+.flutter-plugins*
+supabase/.branches
+supabase/.temp
